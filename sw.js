@@ -9,11 +9,22 @@ const SHELL_FILES = [
   '/index.html',
   '/offline.html',
   '/offline-features.js',
-  '/manifest.json'
+  '/manifest.webmanifest',
+  '/a-propos.html',
+  '/contact.html',
+  '/confidentialite.html',
+  '/telecharger.html',
+  '/icon-192.png',
+  '/icon-512.png'
 ];
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(SHELL).then((c) => c.addAll(SHELL_FILES)));
+  // Chaque fichier est ajouté séparément : un fichier manquant ne bloque pas le reste
+  e.waitUntil(
+    caches.open(SHELL).then((c) =>
+      Promise.all(SHELL_FILES.map((f) => c.add(f).catch(() => {})))
+    )
+  );
   self.skipWaiting();
 });
 
