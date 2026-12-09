@@ -842,41 +842,7 @@ if(ht){
 }else if(token&&profile.country){(expired()?refreshSession():Promise.resolve(true)).then(()=>token?enter():show("acc"))}
 addEventListener("online",()=>{render();cloudSoon()});addEventListener("offline",render);
 if("serviceWorker" in navigator&&location.protocol.startsWith("http"))addEventListener("load",()=>navigator.serviceWorker.register("sw.js").catch(()=>{}));
-</script>
-     
-<!-- Bouton de téléchargement Cerveau Malin -->
-<a id="btn-telecharger"
-   href="https://cerveau-malin.github.io/telecharger.html"
-   style="display:none">
-   📥 Télécharger l'application
-</a>
-
-<script>
-(function () {
-  var bouton = document.getElementById('btn-telecharger');
-  if (!bouton) return;
-
-  var ua = navigator.userAgent || '';
-
-  // Détecter Android WebView (APK)
-  var dansApplication =
-    /Android/i.test(ua) &&
-    (/; wv\)/i.test(ua) || /Version\/[\d.]+.*Chrome/i.test(ua));
-
-  // Détecter le mode application installée (PWA)
-  var modeInstalle =
-    (window.matchMedia &&
-     window.matchMedia('(display-mode: standalone)').matches) ||
-    window.navigator.standalone === true;
-
-  // Afficher uniquement sur le site ouvert dans un navigateur
-  if (!dansApplication && !modeInstalle) {
-    bouton.style.display = 'block';
-  } else {
-    bouton.style.display = 'none';
-  }
-})();
-</script>   
+</script>  
 <script src="/offline-features.js"></script>     
 </body>
 </html>
