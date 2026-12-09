@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cerveau Malin – Hors connexion</title>
+<style>
+  body{margin:0;min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;
+       font-family:system-ui,sans-serif;background:#fff;color:#1f2340;text-align:center;padding:24px;box-sizing:border-box}
+  h1{font-size:1.4rem;margin:16px 0 8px}
+  p{color:#5b5f7a;max-width:320px;line-height:1.5;margin:0 0 20px}
+  button{border:0;border-radius:12px;padding:14px 28px;font-size:1rem;font-weight:600;cursor:pointer;margin:6px;
+         background:#4338ca;color:#fff}
+  button.sec{background:#eef0ff;color:#4338ca}
+  #msg{font-size:.9rem;min-height:1.2em}
+</style>
+</head>
+<body>
+  <svg width="72" height="72" viewBox="0 0 24 24" fill="none" stroke="#4338ca" stroke-width="1.8" stroke-linecap="round">
+    <path d="M2 8.8a15 15 0 0 1 20 0M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0"/><circle cx="12" cy="19.5" r="1" fill="#4338ca"/><path d="M3 3l18 18"/>
+  </svg>
+  <h1>Pas de connexion Internet</h1>
+  <p>Tu peux quand même relire tes leçons déjà ouvertes, tes cours téléchargés et l'historique de tes discussions.</p>
+  <div>
+    <button id="retry">Réessayer</button>
+    <button class="sec" id="history">Mon historique</button>
+    <button class="sec" id="lessons">Mes leçons</button>
+  </div>
+  <div id="msg"></div>
+<script>
+  const msg = document.getElementById('msg');
+  document.getElementById('retry').onclick = async () => {
+    msg.textContent = 'Vérification…';
+    try {
+      await fetch('/?ping=' + Date.now(), { cache: 'no-store' });
+      location.href = '/';
+    } catch (e) {
+      msg.textContent = 'Toujours pas de connexion. Réessaie dans un instant.';
+    }
+  };
+  // Adapte ces liens aux vraies pages de ton site
+  document.getElementById('history').onclick = () => (location.href = '/#historique');
+  document.getElementById('lessons').onclick = () => (location.href = '/#lecons');
+  window.addEventListener('online', () => (location.href = '/'));
+</script>
+</body>
+</html>
