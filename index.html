@@ -845,6 +845,22 @@ if(ht){
 addEventListener("online",()=>{render();cloudSoon()});addEventListener("offline",render);
 if("serviceWorker" in navigator&&location.protocol.startsWith("http"))addEventListener("load",()=>navigator.serviceWorker.register("sw.js").catch(()=>{}));
 </script>  
-<script src="/offline-features.js"></script>     
+<script src="/offline-features.js"></script> 
+<script>
+(function () {
+  var installee = matchMedia('(display-mode: standalone)').matches
+    || navigator.standalone || /; wv\)/.test(navigator.userAgent);
+  try {
+    if (installee || localStorage.getItem('cm_banniere')) return;
+    localStorage.setItem('cm_banniere', '1');
+  } catch (e) { return; }
+  var a = document.createElement('a');
+  a.href = 'https://cerveau-malin.github.io/telecharger';
+  a.textContent = '📲 Installer l’application Cerveau Malin';
+  a.style.cssText = 'position:fixed;top:12px;left:12px;right:12px;z-index:9999;background:#3b49d6;color:#fff;padding:14px;border-radius:12px;text-align:center;font-weight:bold;text-decoration:none';
+  document.body.appendChild(a);
+  setTimeout(function () { a.remove(); }, 8000);
+})();
+</script> 
 </body>
 </html>
