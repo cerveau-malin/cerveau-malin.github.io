@@ -479,7 +479,7 @@ function drawProg(){
 function drawMore(){
   const b=$("moreBox");b.innerHTML="";const z=mk("div","zone");z.append(mk("h3","","🌐 "+t().lang));const c=mk("div","chips");z.append(c);chips(c,LANGS,lang,setLang);
   const e=mk("button","btn alt full",L("edit"));e.onclick=()=>{$("pname").value=profile.name||"";show("prof")};
-  const o=mk("button","btn alt full",t().out);o.onclick=async()=>{const on=navigator.onLine;await saveProfile();clearSession();if(on){try{["cm_prof","cm_st","cm_last","cm_hist_ai","cm_hist_uni"].forEach(k=>localStorage.removeItem(k))}catch(x){}profile={};st={ts:[],days:[],pts:0};$("pname").value=""}render();show("home")};
+  const o=mk("button","btn alt full",t().out);o.onclick=async()=>{const on=navigator.onLine;await saveProfile();clearSession();if(on){try{["cm_prof","cm_st","cm_last","cm_hist_ai","cm_hist_uni"].forEach(k=>localStorage.removeItem(k))}catch(x){}profile={};cmForget();st={ts:[],days:[],pts:0};$("pname").value=""}render();show("home")};
   const sh=mk("button","btn alt full","📲 "+L("invite"));sh.onclick=()=>{const u="https://cerveau-malin.github.io",tx=L("shareTxt");if(navigator.share)navigator.share({title:"Cerveau Malin",text:tx,url:u}).catch(()=>{});else window.open("https://wa.me/?text="+encodeURIComponent(tx+" "+u),"_blank","noopener")};
   b.append(z,mk("p","note",L("parents")),sh,e,o,mk("p","note","Cerveau Malin · v3.6 (réponses en direct)"));
 }
@@ -607,7 +607,7 @@ async function exercise(tp){
   try{const o=await callAI(XP(tp),"exercise",w),r=o.r,d=o.d;w.remove();
     if(r.status===429)say(t().limit,"a");
     else if(!o.ok||(!d.answer&&!d.blocks))say(t().err+" ("+(d.error||r.status)+")","a");
-    else{const tx=d.answer||d.blocks.exercise||d.blocks.idea||"",c=d.shown?o.c:rich(tx),inp=mk("input"),v=mk("button","btn sm",L("verify"));inp.placeholder=L("yourans");inp.style.margin="10px 0";v.onclick=()=>{if(inp.value.trim())ask("check","Exercice: "+tx+"\nRéponse: "+inp.value,false)};c.append(inp,v)}
+    else{const tx=d.answer||d.blocks.exercise||d.blocks.idea||"",c=d.shown?o.c:rich(tx),inp=mk("input"),v=mk("button","btn sm",L("verify"));inp.placeholder=L("yourans");inp.style.margin="10px 0";v.onclick=()=>{if(inp.value.trim())ask("check","Exercice: "+tx+"\nRéponse: "+inp.value,false)};c.dataset.ex=tx;c.append(inp,v)}
   }catch(e){w.remove();say(t().err,"a")}
   $("send").disabled=false}
 function say(s,who){const p=mk("p","m "+who,s);$("log").appendChild(p);$("log").scrollTop=$("log").scrollHeight;return p}
@@ -622,7 +622,7 @@ function blocks(b,q){
   const ex=sec("✏️",L("b3"),b.exercise||""),inp=mk("input");inp.placeholder=L("yourans");inp.style.margin="10px 0";
   const v=mk("button","btn sm",L("verify"));v.onclick=()=>{if(inp.value.trim())ask("check","Exercice: "+b.exercise+"\nRéponse: "+inp.value,false)};
   const a=mk("button","btn alt sm",L("again"));a.style.marginInlineStart="8px";a.onclick=()=>ask("again",q,false);
-  const sp=mk("button","btn alt sm","🔊");sp.setAttribute("aria-label",L("play"));sp.style.marginInlineStart="8px";sp.onclick=()=>speak((b.idea||"")+". "+(b.steps||""));const yes=mk("button","btn alt sm","✅ "+L("understood"));yes.style.marginInlineStart="8px";yes.onclick=()=>{yes.disabled=true;markUnderstood(q)};ex.append(inp,v,yes,a,sp);c.append(sec("💡",L("b1"),b.idea||""),sec("🧩",L("b2"),b.steps||""),ex);
+  const sp=mk("button","btn alt sm","🔊");sp.setAttribute("aria-label",L("play"));sp.style.marginInlineStart="8px";sp.onclick=()=>speak((b.idea||"")+". "+(b.steps||""));const yes=mk("button","btn alt sm","✅ "+L("understood"));yes.style.marginInlineStart="8px";yes.onclick=()=>{yes.disabled=true;markUnderstood(q)};ex.dataset.ex=b.exercise||"";ex.append(inp,v,yes,a,sp);c.append(sec("💡",L("b1"),b.idea||""),sec("🧩",L("b2"),b.steps||""),ex);
   $("log").appendChild(c);$("log").scrollTop=$("log").scrollHeight;
 }
 async function ask(mode,text,showUser){
@@ -709,7 +709,7 @@ function openLangPicker(){
   const c=mk("div","zone");c.style.cssText="width:100%;max-width:380px;max-height:86vh;overflow:auto";
   c.append(mk("h3","","🌐 "+L("learnLang")),mk("p","mute",L("learnPick")));
   LANGS.filter(x=>x[0]!==lang).forEach(x=>{const name=x[1].replace(/^\S+\s/,""),b=mk("button","btn alt full",x[1]);b.style.margin="6px 0";
-    b.onclick=()=>{o.remove();try{if(localStorage.getItem("cm_lastlang")!==name){localStorage.removeItem("cm_hist_lang");localStorage.setItem("cm_lastlang",name)}}catch(e){}
+    b.onclick=()=>{o.remove();try{if(localStorage.getItem("cm_lastlang")!==name){const old=localStorage.getItem("cm_lastlang");if(old)localStorage.setItem("cm_mem_h_"+old,localStorage.getItem("cm_hist_lang")||"[]");localStorage.setItem("cm_hist_lang",localStorage.getItem("cm_mem_h_"+name)||"[]");localStorage.setItem("cm_lastlang",name)}}catch(e){}
       openChat(name,"lang","Je veux apprendre cette langue. Commence par une mini-leçon pour débutant.");$("cTitle").textContent="🌐 "+name};c.append(b)});
   const cl=mk("button","ghost","✕");cl.style.cssText="margin-top:8px";cl.onclick=()=>o.remove();c.append(cl);
   o.onclick=e=>{if(e.target===o)o.remove()};o.append(c);document.body.appendChild(o)}
@@ -835,6 +835,87 @@ $("gBack").onclick=()=>{tab="learn";render()};
   }
   size();addEventListener("resize",size);draw();
 })();
+/* ===== MÉMOIRE : retrouver chaque rubrique comme on l'a laissée ===== */
+const memGet=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))||d}catch(e){return d}};
+const memSet=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
+let memBusy=false,memTimer=0,memTab=tab;
+const inSpace=()=>$("space").classList.contains("on");
+const hasTalk=()=>!!$("log").querySelector(".m.u,.bl");
+function saveChat(){
+  clearTimeout(memTimer);if(!chatKey||!hasTalk())return;
+  const items=[];
+  [...$("log").children].forEach(n=>{
+    if(n.dataset.act!==undefined){items.push({a:n.dataset.act});return}
+    if(n.tagName==="P"&&n.textContent.startsWith("…"))return;
+    const c=n.cloneNode(true),all=e=>[...(e.matches("[data-ex]")?[e]:[]),...e.querySelectorAll("[data-ex]")],copy=all(c);
+    all(n).forEach((e,i)=>{const inp=e.querySelector("input");if(inp)copy[i].dataset.val=inp.value});
+    c.querySelectorAll("button,input").forEach(e=>e.remove());
+    if(c.textContent.trim())items.push({h:c.outerHTML});
+  });
+  const k="cm_mem_c_"+chatKey;
+  memSet(k,{items:items.slice(-60),q:$("q").value,y:$("log").scrollTop,last:lastQ});
+  const list=memGet("cm_mem_list",[]).filter(x=>x!==k);list.push(k);
+  while(list.length>15){try{localStorage.removeItem(list.shift())}catch(e){break}}
+  memSet("cm_mem_list",list);
+}
+const saveSoon=()=>{clearTimeout(memTimer);memTimer=setTimeout(saveChat,400)};
+function loadChat(d){
+  const log=$("log");log.innerHTML="";lastQ=d.last||"";
+  d.items.forEach(it=>{
+    if(it.a!==undefined){lessonActions(it.a,log.lastElementChild?log.lastElementChild.textContent:"");return}
+    log.insertAdjacentHTML("beforeend",it.h);
+  });
+  log.querySelectorAll("[data-ex]").forEach(e=>{
+    const inp=mk("input"),v=mk("button","btn sm",L("verify"));inp.placeholder=L("yourans");inp.style.margin="10px 0";inp.value=e.dataset.val||"";
+    v.onclick=()=>{if(inp.value.trim())ask("check","Exercice: "+e.dataset.ex+"\nRéponse: "+inp.value,false)};e.append(inp,v);
+  });
+}
+function saveUI(){
+  if(memBusy||!inSpace())return;
+  memSet("cm_mem_ui",{tab,chat:$("chat").hidden?null:{s:ctx.subj,m:ctx.mode,title:$("cTitle").textContent},pos:memGet("cm_mem_ui",{}).pos||{},g:[$("gs").value,$("gc").value,$("gl").value]});
+}
+const baseLessonActions=lessonActions;
+lessonActions=function(topic,txt){baseLessonActions(topic,txt);$("log").lastElementChild.dataset.act=topic};
+const baseOpenChat=openChat;
+openChat=function(subj,mode,pre){
+  saveChat();
+  const key=(subj||"")+"|"+mode,same=key===chatKey&&hasTalk(),d=memGet("cm_mem_c_"+key,null);
+  if(!same){$("q").value=d?d.q||"":"";att=null;$("attach").hidden=true;if(d&&d.items.length){chatKey=key;ctx={subj,mode};loadChat(d)}}
+  const talk=chatKey===key&&hasTalk();
+  baseOpenChat(subj,mode,talk?undefined:pre);
+  if(!same&&d)$("log").scrollTop=d.y||0;
+  saveUI();
+};
+const baseRender=render;
+render=function(){
+  const changed=tab!==memTab;memTab=tab;baseRender();
+  if(changed&&inSpace()&&!memBusy)window.scrollTo(0,(memGet("cm_mem_ui",{}).pos||{})[tab]||0);
+  saveUI();
+};
+const baseEnter=enter;
+enter=function(){
+  const ui=memGet("cm_mem_ui",null);memBusy=true;baseEnter();
+  if(ui&&inSpace()){
+    tab=ui.tab||"prof";render();
+    if(ui.g){$("gs").value=ui.g[0];$("gc").value=ui.g[1];$("gl").value=ui.g[2];drawGrants()}
+    if(ui.chat){openChat(ui.chat.s,ui.chat.m);$("cTitle").textContent=ui.chat.title}
+    window.scrollTo(0,(ui.pos||{})[tab]||0);
+  }
+  memBusy=false;saveUI();
+};
+function cmForget(){
+  clearTimeout(memTimer);chatKey="";$("log").innerHTML="";$("q").value="";
+  try{Object.keys(localStorage).filter(k=>k.startsWith("cm_mem_")||k==="cm_hist_lang"||k==="cm_lastlang").forEach(k=>localStorage.removeItem(k))}catch(e){}
+}
+new MutationObserver(saveSoon).observe($("log"),{childList:true,subtree:true,characterData:true});
+$("log").addEventListener("scroll",saveSoon);$("log").addEventListener("input",saveSoon);$("q").addEventListener("input",saveSoon);
+$("cBack").addEventListener("click",()=>{saveChat();saveUI()});
+["gs","gc","gl"].forEach(i=>$(i).addEventListener("input",saveUI));
+addEventListener("scroll",()=>{
+  if(memBusy||!inSpace()||!$("chat").hidden||tab!==memTab)return;
+  const u=memGet("cm_mem_ui",null);if(u){u.pos=u.pos||{};u.pos[tab]=window.scrollY;memSet("cm_mem_ui",u)}
+},{passive:true});
+addEventListener("pagehide",saveChat);document.addEventListener("visibilitychange",()=>{if(document.hidden)saveChat()});
 render();
 const hp=new URLSearchParams(location.hash.slice(1)),ht=hp.get("access_token");
 if(ht){
@@ -849,7 +930,7 @@ if("serviceWorker" in navigator&&location.protocol.startsWith("http"))addEventLi
 <script>
 (function () {
   var installee = matchMedia('(display-mode: standalone)').matches
-    || navigator.standalone || /; wv\)/.test(navigator.userAgent); || window !== top
+    || navigator.standalone || /; wv\)/.test(navigator.userAgent) || window !== top;
   try {
     if (installee || localStorage.getItem('cm_banniere')) return;
     localStorage.setItem('cm_banniere', '1');
