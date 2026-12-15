@@ -849,7 +849,7 @@ if("serviceWorker" in navigator&&location.protocol.startsWith("http"))addEventLi
 <script>
 (function () {
   var installee = matchMedia('(display-mode: standalone)').matches
-    || navigator.standalone || /; wv\)/.test(navigator.userAgent);
+    || navigator.standalone || /; wv\)/.test(navigator.userAgent); || window !== top
   try {
     if (installee || localStorage.getItem('cm_banniere')) return;
     localStorage.setItem('cm_banniere', '1');
