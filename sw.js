@@ -1,11 +1,12 @@
 // Cerveau Malin - service worker : l'application s'ouvre toujours, même sans connexion
-var CACHE = 'cerveau-malin-v2';
+var CACHE = 'cerveau-malin-v3';
 var COURS = 'cerveau-malin-cours';
 var FICHIERS = [
   '/',
   '/index.html',
   '/offline.html',
   '/offline-features.js',
+  '/mes-cours-pdf.js',
   '/manifest.webmanifest',
   '/icon-192.png',
   '/icon-512.png'
@@ -14,9 +15,9 @@ var FICHIERS = [
 self.addEventListener('install', function (e) {
   e.waitUntil(
     caches.open(CACHE).then(function (c) {
-      // Chaque fichier séparément : un fichier manquant n'empêche pas les autres
+      // 'reload' = toujours la dernière version publiée sur GitHub
       return Promise.all(FICHIERS.map(function (f) {
-        return c.add(f).catch(function () {});
+        return c.add(new Request(f, { cache: 'reload' })).catch(function () {});
       }));
     })
   );
@@ -60,7 +61,8 @@ self.addEventListener('fetch', function (e) {
 
   e.respondWith(
     caches.match(req, { ignoreSearch: true }).then(function (enCache) {
-      var reseau = fetch(req).then(function (rep) {
+      // 'no-cache' : on contourne la mémoire de GitHub pour avoir la version la plus récente
+      var reseau = fetch(req.url, { cache: 'no-cache', credentials: 'same-origin' }).then(function (rep) {
         if (rep && rep.ok) {
           var copie = rep.clone();
           caches.open(CACHE).then(function (c) { c.put(req, copie); });
