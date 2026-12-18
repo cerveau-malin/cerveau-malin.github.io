@@ -69,7 +69,7 @@
   }
 
   if (typeof window !== 'undefined') {
-    window.CMPdf = { assembler: assembler, cellules: cellules, estLigneTab: estLigneTab, estSeparateur: estSeparateur };
+    window.CMPdf = { assembler: assembler, cellules: cellules, estLigneTab: estLigneTab, estSeparateur: estSeparateur, blocsEnTableaux: blocsEnTableaux, choisirTitre: choisirTitre };
   }
   if (typeof document === 'undefined') return;
 
@@ -163,6 +163,46 @@
     }).join('\n');
   }
 
+  // Transforme aussi en vrais tableaux les lignes « | a | b | » restées en texte
+  function blocsEnTableaux(blocs) {
+    var sortie = [], tampon = [];
+    function vider() {
+      if (tampon.length >= 3 && estSeparateur(tampon[1])) {
+        sortie.push({
+          t: 'table',
+          rows: tampon.filter(function (_, i) { return i !== 1; }).map(function (l) {
+            return cellules(l).map(function (c) { return texteBrut(c).replace(/\*\*|__/g, '').trim(); });
+          })
+        });
+      } else {
+        tampon.forEach(function (l) { sortie.push({ t: 'texte', texte: l }); });
+      }
+      tampon = [];
+    }
+    blocs.forEach(function (b) {
+      if (b.t === 'table') { vider(); sortie.push(b); return; }
+      b.texte.split(/\n+/).forEach(function (l) {
+        l = l.trim();
+        if (!l) return;
+        if (estLigneTab(l)) tampon.push(l);
+        else { vider(); sortie.push({ t: 'texte', texte: l }); }
+      });
+    });
+    vider();
+    return sortie;
+  }
+  // Le titre est la première vraie phrase (on saute « Je t'écoute… »)
+  function choisirTitre(blocs) {
+    var lignes = [];
+    blocs.forEach(function (b) {
+      if (b.t === 'texte') lignes.push(b.texte.split(/\n+/)[0].trim());
+    });
+    for (var i = 0; i < lignes.length; i++) {
+      if (lignes[i].length >= 12 && !/(\u2026|\.\.\.)$/.test(lignes[i])) return lignes[i].slice(0, 70);
+    }
+    return (lignes[0] || 'Cours').slice(0, 70);
+  }
+
   // ---------- 4) Mise en page du PDF (marche pour toutes les langues) ----------
   var L = 1190, H = 1684, MARGE = 100, TAILLE = 32, INTERLIGNE = 50;
   var CJK = '\\u3040-\\u30ff\\u3400-\\u9fff';
@@ -200,7 +240,7 @@
 
   function creerPDF(cours) {
     var pages = [], canvas, ctx, y;
-    var blocs = cours.blocs || [{ t: 'texte', texte: cours.texte }];
+    var blocs = blocsEnTableaux(cours.blocs || [{ t: 'texte', texte: cours.texte }]);
 
     function appliquer(rtl) {
       ctx.font = TAILLE + 'px sans-serif';
@@ -401,10 +441,11 @@
     extraire(log, blocs);
     var texte = texteDesBlocs(blocs).trim();
     if (texte.length < 60) return;
-    var premier = blocs.filter(function (b) { return b.t === 'texte'; })[0];
-    var titre = ((premier ? premier.texte : texte).split(/\n+/)[0] || '').trim().slice(0, 70) || 'Cours';
+    var titre = choisirTitre(blocs);
+    var nbTab = blocsEnTableaux(blocs).filter(function (b) { return b.t === 'table'; }).length;
+    var info = nbTab ? ' · ' + nbTab + (nbTab > 1 ? ' tableaux' : ' tableau') : '';
     enregistrer({ cle: hash(texte.slice(0, 120)), titre: titre, texte: texte, blocs: blocs, date: Date.now() })
-      .then(function () { message('✅ Cours enregistré dans « Mes cours en PDF »'); })
+      .then(function () { message('✅ Cours enregistré' + info); })
       .catch(function () { message('Impossible d\u2019enregistrer le cours'); });
   }
 
