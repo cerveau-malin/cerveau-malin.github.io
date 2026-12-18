@@ -1,0 +1,343 @@
+// Cerveau Malin - rubrique « Mes cours en PDF »
+// À ajouter dans index.html, juste avant </body> :
+// <script src="/mes-cours-pdf.js"></script>
+(function () {
+  'use strict';
+
+  // ---------- 1) Fabrication du fichier PDF (une image JPEG par page) ----------
+  function assembler(pages) {
+    var enc = new TextEncoder();
+    var morceaux = [];
+    var longueur = 0;
+    var positions = {};
+    function ecrire(x) {
+      var b = typeof x === 'string' ? enc.encode(x) : x;
+      morceaux.push(b);
+      longueur += b.length;
+    }
+    function debut(id) { positions[id] = longueur; ecrire(id + ' 0 obj\n'); }
+    function fin() { ecrire('endobj\n'); }
+
+    var n = pages.length;
+    ecrire('%PDF-1.4\n');
+    debut(1); ecrire('<< /Type /Catalog /Pages 2 0 R >>\n'); fin();
+    var kids = [];
+    for (var i = 0; i < n; i++) kids.push((3 + 3 * i) + ' 0 R');
+    debut(2); ecrire('<< /Type /Pages /Kids [' + kids.join(' ') + '] /Count ' + n + ' >>\n'); fin();
+    for (var j = 0; j < n; j++) {
+      var p = 3 + 3 * j;
+      var pg = pages[j];
+      debut(p);
+      ecrire('<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /XObject << /Im' + j + ' ' + (p + 2) + ' 0 R >> >> /Contents ' + (p + 1) + ' 0 R >>\n');
+      fin();
+      var flux = 'q 595 0 0 842 0 0 cm /Im' + j + ' Do Q';
+      debut(p + 1);
+      ecrire('<< /Length ' + flux.length + ' >>\nstream\n' + flux + '\nendstream\n');
+      fin();
+      debut(p + 2);
+      ecrire('<< /Type /XObject /Subtype /Image /Width ' + pg.l + ' /Height ' + pg.h +
+        ' /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ' + pg.octets.length + ' >>\nstream\n');
+      ecrire(pg.octets);
+      ecrire('\nendstream\n');
+      fin();
+    }
+    var total = 2 + 3 * n;
+    var xref = longueur;
+    ecrire('xref\n0 ' + (total + 1) + '\n0000000000 65535 f \n');
+    for (var k = 1; k <= total; k++) {
+      ecrire(('0000000000' + positions[k]).slice(-10) + ' 00000 n \n');
+    }
+    ecrire('trailer\n<< /Size ' + (total + 1) + ' /Root 1 0 R >>\nstartxref\n' + xref + '\n%%EOF');
+    return new Blob(morceaux, { type: 'application/pdf' });
+  }
+
+  if (typeof window !== 'undefined') window.CMPdf = { assembler: assembler };
+  if (typeof document === 'undefined') return;
+
+  // ---------- 2) Mise en page du cours (marche pour toutes les langues) ----------
+  var L = 1190, H = 1684, MARGE = 100, TAILLE = 32, INTERLIGNE = 50;
+  var CJK = '\\u3040-\\u30ff\\u3400-\\u9fff';
+  var RE_MOTS = new RegExp('[' + CJK + ']|[^\\s' + CJK + ']+', 'g');
+  var RE_CJK = new RegExp('^[' + CJK + ']$');
+
+  function decouper(ctx, texte, largeurMax) {
+    var mots = texte.match(RE_MOTS) || [];
+    var lignes = [];
+    var ligne = '';
+    function essai(prev, mot) {
+      if (!prev) return mot;
+      var colle = RE_CJK.test(mot) || RE_CJK.test(prev.slice(-1));
+      return prev + (colle ? '' : ' ') + mot;
+    }
+    mots.forEach(function (mot) {
+      var test = essai(ligne, mot);
+      if (ctx.measureText(test).width <= largeurMax) { ligne = test; return; }
+      if (ligne) lignes.push(ligne);
+      ligne = '';
+      // mot trop long : on le coupe lettre par lettre
+      if (ctx.measureText(mot).width > largeurMax) {
+        for (var i = 0; i < mot.length; i++) {
+          var t = ligne + mot[i];
+          if (ctx.measureText(t).width > largeurMax && ligne) { lignes.push(ligne); ligne = mot[i]; }
+          else ligne = t;
+        }
+      } else {
+        ligne = mot;
+      }
+    });
+    if (ligne) lignes.push(ligne);
+    return lignes;
+  }
+
+  function creerPDF(cours) {
+    var pages = [], canvas, ctx, y;
+
+    function appliquer(rtl) {
+      ctx.font = TAILLE + 'px sans-serif';
+      ctx.fillStyle = '#1a1a2e';
+      ctx.direction = rtl ? 'rtl' : 'ltr';
+      ctx.textAlign = rtl ? 'right' : 'left';
+    }
+    function nouvellePage() {
+      if (canvas) pages.push(canvas);
+      canvas = document.createElement('canvas');
+      canvas.width = L; canvas.height = H;
+      ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, L, H);
+      y = MARGE;
+    }
+
+    nouvellePage();
+    ctx.direction = 'ltr'; ctx.textAlign = 'left';
+    ctx.fillStyle = '#3b4bd6'; ctx.font = 'bold 44px sans-serif';
+    ctx.fillText('Cerveau Malin', MARGE, y + 20);
+    y += 80;
+    var rtlTitre = /[\u0590-\u08FF]/.test(cours.titre);
+    ctx.font = 'bold 38px sans-serif'; ctx.fillStyle = '#111111';
+    ctx.direction = rtlTitre ? 'rtl' : 'ltr';
+    ctx.textAlign = rtlTitre ? 'right' : 'left';
+    decouper(ctx, cours.titre, L - 2 * MARGE).forEach(function (l) {
+      ctx.fillText(l, rtlTitre ? L - MARGE : MARGE, y);
+      y += 54;
+    });
+    ctx.direction = 'ltr'; ctx.textAlign = 'left';
+    ctx.font = '26px sans-serif'; ctx.fillStyle = '#777777';
+    ctx.fillText(new Date(cours.date).toLocaleDateString(), MARGE, y);
+    y += 30;
+    ctx.strokeStyle = '#d9dcf5'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(MARGE, y); ctx.lineTo(L - MARGE, y); ctx.stroke();
+    y += 60;
+
+    cours.texte.split(/\n+/).forEach(function (para) {
+      para = para.trim();
+      if (!para) return;
+      var rtl = /[\u0590-\u08FF]/.test(para);
+      appliquer(rtl);
+      var x = rtl ? L - MARGE : MARGE;
+      decouper(ctx, para, L - 2 * MARGE).forEach(function (ligne) {
+        if (y > H - MARGE - 40) { nouvellePage(); appliquer(rtl); }
+        ctx.fillText(ligne, x, y);
+        y += INTERLIGNE;
+      });
+      y += 18;
+    });
+    pages.push(canvas);
+
+    pages.forEach(function (c, i) {
+      var g = c.getContext('2d');
+      g.direction = 'ltr'; g.textAlign = 'center';
+      g.fillStyle = '#999999'; g.font = '24px sans-serif';
+      g.fillText((i + 1) + ' / ' + pages.length, L / 2, H - 50);
+    });
+
+    return Promise.all(pages.map(function (c) {
+      return new Promise(function (res, rej) {
+        c.toBlob(function (b) {
+          if (!b) return rej(new Error('image'));
+          b.arrayBuffer().then(function (ab) { res({ octets: new Uint8Array(ab), l: L, h: H }); });
+        }, 'image/jpeg', 0.85);
+      });
+    })).then(assembler);
+  }
+
+  // ---------- 3) Bibliothèque personnelle sur le téléphone (marche sans Internet) ----------
+  var DB = 'cerveau-malin-cours-pdf', MAGASIN = 'cours';
+
+  function ouvrirDB() {
+    return new Promise(function (res, rej) {
+      var r = indexedDB.open(DB, 1);
+      r.onupgradeneeded = function () { r.result.createObjectStore(MAGASIN, { keyPath: 'cle' }); };
+      r.onsuccess = function () { res(r.result); };
+      r.onerror = function () { rej(r.error); };
+    });
+  }
+  function enregistrer(cours) {
+    return ouvrirDB().then(function (db) {
+      return new Promise(function (res, rej) {
+        var tx = db.transaction(MAGASIN, 'readwrite');
+        tx.objectStore(MAGASIN).put(cours);
+        tx.oncomplete = res;
+        tx.onerror = function () { rej(tx.error); };
+      });
+    });
+  }
+  function lister() {
+    return ouvrirDB().then(function (db) {
+      return new Promise(function (res, rej) {
+        var r = db.transaction(MAGASIN).objectStore(MAGASIN).getAll();
+        r.onsuccess = function () { res(r.result.sort(function (a, b) { return b.date - a.date; })); };
+        r.onerror = function () { rej(r.error); };
+      });
+    });
+  }
+  function supprimer(cle) {
+    return ouvrirDB().then(function (db) {
+      return new Promise(function (res, rej) {
+        var tx = db.transaction(MAGASIN, 'readwrite');
+        tx.objectStore(MAGASIN).delete(cle);
+        tx.oncomplete = res;
+        tx.onerror = function () { rej(tx.error); };
+      });
+    });
+  }
+  function hash(s) {
+    var h = 0;
+    for (var i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0;
+    return 'c' + (h >>> 0).toString(36);
+  }
+
+  // ---------- 4) Interface ----------
+  function el(tag, css, texte) {
+    var e = document.createElement(tag);
+    if (css) e.style.cssText = css;
+    if (texte) e.textContent = texte;
+    return e;
+  }
+  function message(texte) {
+    var m = el('div', 'position:fixed;left:50%;bottom:120px;transform:translateX(-50%);background:#1a1a2e;color:#fff;padding:12px 18px;border-radius:14px;z-index:10001;font:600 15px sans-serif;max-width:86%;text-align:center', texte);
+    document.body.appendChild(m);
+    setTimeout(function () { m.remove(); }, 2600);
+  }
+  function telecharger(blob, titre) {
+    var nom = (titre.replace(/[^\w\u00C0-\u024F\u0400-\u04FF\u0600-\u06FF -]+/g, '').trim().slice(0, 40) || 'cours') + '.pdf';
+    var fichier = new File([blob], nom, { type: 'application/pdf' });
+    var dansApp = /; wv\)/.test(navigator.userAgent);
+    if (dansApp && navigator.canShare && navigator.canShare({ files: [fichier] })) {
+      return navigator.share({ files: [fichier], title: nom }).catch(function () {});
+    }
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement('a');
+    a.href = url; a.download = nom;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(function () { URL.revokeObjectURL(url); }, 60000);
+  }
+
+  function enregistrerCoursActuel() {
+    var log = document.getElementById('log');
+    var texte = log ? log.innerText.trim() : '';
+    if (texte.length < 60) return;
+    var titre = (texte.split(/\n+/)[0] || '').trim().slice(0, 70) || 'Cours';
+    enregistrer({ cle: hash(texte.slice(0, 120)), titre: titre, texte: texte, date: Date.now() })
+      .then(function () { message('✅ Cours enregistré dans « Mes cours en PDF »'); })
+      .catch(function () { message('Impossible d\u2019enregistrer le cours'); });
+  }
+
+  function ouvrirRubrique() {
+    var ancien = document.getElementById('cm-pdf-fond');
+    if (ancien) ancien.remove();
+    var fond = el('div', 'position:fixed;inset:0;z-index:10000;background:#f6f7fc;overflow:auto;padding:0 16px 40px;font-family:inherit');
+    fond.id = 'cm-pdf-fond';
+    var entete = el('div', 'display:flex;align-items:center;justify-content:space-between;padding:18px 0;position:sticky;top:0;background:#f6f7fc');
+    entete.appendChild(el('div', 'font:800 22px sans-serif;color:#1a1a2e', '📄 Mes cours en PDF'));
+    var fermer = el('button', 'border:0;background:#e6e8fb;color:#3b4bd6;font:700 18px sans-serif;border-radius:12px;padding:8px 14px', '✕');
+    fermer.onclick = function () { fond.remove(); };
+    entete.appendChild(fermer);
+    fond.appendChild(entete);
+    var liste = el('div', '');
+    fond.appendChild(liste);
+    document.body.appendChild(fond);
+
+    function afficher() {
+      lister().then(function (cours) {
+        liste.innerHTML = '';
+        if (!cours.length) {
+          liste.appendChild(el('div', 'background:#e8eafd;color:#1a1a2e;border-radius:18px;padding:18px;font:16px/1.5 sans-serif',
+            'Aucun cours enregistré pour le moment. Après un cours, appuie sur « Enregistrer ce cours en PDF » sous la conversation.'));
+          return;
+        }
+        cours.forEach(function (c) {
+          var carte = el('div', 'background:#fff;border:1px solid #e0e3f5;border-radius:20px;padding:16px;margin-bottom:12px');
+          carte.appendChild(el('div', 'font:700 17px/1.4 sans-serif;color:#1a1a2e;margin-bottom:4px', c.titre));
+          carte.appendChild(el('div', 'font:14px sans-serif;color:#777;margin-bottom:12px', new Date(c.date).toLocaleDateString()));
+          var rangee = el('div', 'display:flex;gap:10px');
+          var bPdf = el('button', 'flex:1;border:0;background:#3b4bd6;color:#fff;font:700 16px sans-serif;border-radius:14px;padding:12px', '📥 Télécharger le PDF');
+          bPdf.onclick = function () {
+            bPdf.disabled = true; bPdf.textContent = 'Création du PDF…';
+            creerPDF(c).then(function (blob) { return telecharger(blob, c.titre); })
+              .catch(function () { message('Erreur pendant la création du PDF'); })
+              .then(function () { bPdf.disabled = false; bPdf.textContent = '📥 Télécharger le PDF'; });
+          };
+          var bSup = el('button', 'border:1px solid #e0e3f5;background:#fff;color:#c0392b;font:700 16px sans-serif;border-radius:14px;padding:12px 16px', '🗑');
+          var confirme = false;
+          bSup.onclick = function () {
+            if (!confirme) { confirme = true; bSup.textContent = 'Sûr ?'; setTimeout(function () { confirme = false; bSup.textContent = '🗑'; }, 3000); return; }
+            supprimer(c.cle).then(afficher);
+          };
+          rangee.appendChild(bPdf); rangee.appendChild(bSup);
+          carte.appendChild(rangee);
+          liste.appendChild(carte);
+        });
+      });
+    }
+    afficher();
+  }
+
+  // Bouton « Mes cours en PDF » dans l'onglet Plus, sous « Inviter un ami »
+  function insererBoutonMenu() {
+    if (document.getElementById('cm-btn-pdf')) return;
+    var boutons = document.querySelectorAll('button, a');
+    var ref = null;
+    for (var i = 0; i < boutons.length; i++) {
+      if (/inviter|invite|davet|пригласить|邀请|ادع/i.test(boutons[i].textContent)) { ref = boutons[i]; break; }
+    }
+    if (!ref || !ref.parentNode) return;
+    var b = document.createElement(ref.tagName);
+    b.id = 'cm-btn-pdf';
+    b.className = ref.className;
+    b.style.cssText = ref.style.cssText;
+    b.textContent = '📄 Mes cours en PDF';
+    b.onclick = function (ev) { ev.preventDefault(); ouvrirRubrique(); };
+    ref.parentNode.insertBefore(b, ref.nextSibling);
+  }
+
+  // Bouton « Enregistrer ce cours en PDF » sous la conversation
+  function majBoutonEnregistrer() {
+    var log = document.getElementById('log');
+    if (!log || !log.parentNode) return;
+    var b = document.getElementById('cm-btn-save');
+    if (!b) {
+      b = el('button', 'display:none;width:100%;box-sizing:border-box;margin:12px 0;padding:14px;border:2px solid #3b4bd6;background:#fff;color:#3b4bd6;font:700 16px sans-serif;border-radius:18px');
+      b.id = 'cm-btn-save';
+      b.type = 'button';
+      b.textContent = '📄 Enregistrer ce cours en PDF';
+      b.onclick = enregistrerCoursActuel;
+      log.parentNode.insertBefore(b, log.nextSibling);
+    }
+    var visible = log.getClientRects().length > 0 && log.innerText.trim().length >= 60;
+    b.style.display = visible ? 'block' : 'none';
+  }
+
+  function demarrer() {
+    insererBoutonMenu();
+    majBoutonEnregistrer();
+    var t = null;
+    new MutationObserver(function () {
+      clearTimeout(t);
+      t = setTimeout(function () { insererBoutonMenu(); majBoutonEnregistrer(); }, 400);
+    }).observe(document.body, { childList: true, subtree: true, characterData: true });
+    setInterval(majBoutonEnregistrer, 1500);
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', demarrer);
+  else demarrer();
+})();
