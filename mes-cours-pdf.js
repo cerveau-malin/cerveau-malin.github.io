@@ -1,6 +1,5 @@
-// Cerveau Malin - rubrique « Mes cours en PDF »
-// À ajouter dans index.html, juste avant </body> :
-// <script src="/mes-cours-pdf.js"></script>
+// Cerveau Malin - tableaux lisibles + rubrique « Mes cours en PDF »
+// Déjà inclus dans index.html : <script src="/mes-cours-pdf.js"></script>
 (function () {
   'use strict';
 
@@ -51,14 +50,125 @@
     return new Blob(morceaux, { type: 'application/pdf' });
   }
 
-  if (typeof window !== 'undefined') window.CMPdf = { assembler: assembler };
+  // ---------- 2) Lecture des tableaux écrits avec des barres « | a | b | » ----------
+  function texteBrut(html) {
+    return html.replace(/<[^>]*>/g, '').replace(/&nbsp;/g, ' ').trim();
+  }
+  function estLigneTab(html) {
+    var t = texteBrut(html);
+    return t.length > 2 && t.charAt(0) === '|' && t.charAt(t.length - 1) === '|';
+  }
+  function estSeparateur(html) {
+    return /^\|[\s:|\-\u2013\u2014]+\|$/.test(texteBrut(html));
+  }
+  function cellules(html) {
+    var parts = html.trim().split('|');
+    if (parts.length && texteBrut(parts[0]) === '') parts.shift();
+    if (parts.length && texteBrut(parts[parts.length - 1]) === '') parts.pop();
+    return parts.map(function (p) { return p.trim(); });
+  }
+
+  if (typeof window !== 'undefined') {
+    window.CMPdf = { assembler: assembler, cellules: cellules, estLigneTab: estLigneTab, estSeparateur: estSeparateur };
+  }
   if (typeof document === 'undefined') return;
 
-  // ---------- 2) Mise en page du cours (marche pour toutes les langues) ----------
+  var SEL_BLOC = 'p,div,ul,ol,li,table,pre,h1,h2,h3,h4,h5,h6,blockquote';
+
+  function lignesHtml(e) {
+    return e.innerHTML.split(/<br\s*\/?>|\n/i).map(function (s) { return s.trim(); }).filter(Boolean);
+  }
+  function candidat(e) {
+    if (e.nodeType !== 1 || e.tagName === 'TABLE' || e.querySelector(SEL_BLOC)) return false;
+    var l = lignesHtml(e);
+    return l.length > 0 && l.every(estLigneTab);
+  }
+  function construireTableau(lignes) {
+    var bloc = document.createElement('div');
+    bloc.className = 'cm-tableau-bloc';
+    bloc.style.cssText = 'overflow-x:auto;margin:12px 0;-webkit-overflow-scrolling:touch';
+    var t = document.createElement('table');
+    t.className = 'cm-tableau';
+    t.style.cssText = 'border-collapse:collapse;width:100%;font-size:.9em;line-height:1.45';
+    var entete = cellules(lignes[0]);
+    var nb = entete.length;
+    function ligne(cels, th) {
+      var tr = document.createElement('tr');
+      for (var c = 0; c < nb; c++) {
+        var cel = document.createElement(th ? 'th' : 'td');
+        cel.innerHTML = cels[c] || '';
+        cel.style.cssText = 'border:1px solid rgba(140,150,200,.45);padding:8px 10px;vertical-align:top;text-align:start;min-width:96px;' +
+          (th ? 'background:rgba(111,123,255,.22);font-weight:700;' : '');
+        tr.appendChild(cel);
+      }
+      return tr;
+    }
+    t.appendChild(ligne(entete, true));
+    for (var k = 2; k < lignes.length; k++) t.appendChild(ligne(cellules(lignes[k]), false));
+    bloc.appendChild(t);
+    return bloc;
+  }
+  function convertirTableaux() {
+    var log = document.getElementById('log');
+    if (!log || log.innerHTML.indexOf('|') === -1) return;
+    var parents = [log].concat([].slice.call(log.querySelectorAll('*')));
+    parents.forEach(function (P) {
+      if (!log.contains(P) || (P.closest && P.closest('.cm-tableau-bloc'))) return;
+      var enfants = [].slice.call(P.children);
+      var i = 0;
+      while (i < enfants.length) {
+        if (!candidat(enfants[i])) { i++; continue; }
+        var run = [], lignes = [], j = i;
+        while (j < enfants.length && candidat(enfants[j])) {
+          run.push(enfants[j]);
+          lignes = lignes.concat(lignesHtml(enfants[j]));
+          j++;
+        }
+        if (lignes.length >= 3 && estSeparateur(lignes[1])) {
+          P.insertBefore(construireTableau(lignes), run[0]);
+          run.forEach(function (r) { P.removeChild(r); });
+        }
+        i = j;
+      }
+    });
+  }
+
+  // ---------- 3) Lecture du cours affiché (texte + tableaux) ----------
+  function extraire(noeud, sortie) {
+    if (noeud.nodeType === 3) {
+      var t = noeud.nodeValue.trim();
+      if (t) sortie.push({ t: 'texte', texte: t });
+      return;
+    }
+    if (noeud.nodeType !== 1) return;
+    if (/^(SCRIPT|STYLE|BUTTON)$/.test(noeud.tagName)) return;
+    if (noeud.classList && noeud.classList.contains('cm-tableau-bloc')) {
+      var rows = [].slice.call(noeud.querySelectorAll('tr')).map(function (tr) {
+        return [].slice.call(tr.children).map(function (td) { return td.innerText.trim(); });
+      });
+      if (rows.length) sortie.push({ t: 'table', rows: rows });
+      return;
+    }
+    if (noeud.querySelector(SEL_BLOC)) {
+      [].slice.call(noeud.childNodes).forEach(function (n) { extraire(n, sortie); });
+      return;
+    }
+    var texte = (noeud.innerText || '').trim();
+    if (!texte) return;
+    sortie.push({ t: 'texte', texte: (noeud.tagName === 'LI' ? '\u2022 ' : '') + texte });
+  }
+  function texteDesBlocs(blocs) {
+    return blocs.map(function (b) {
+      return b.t === 'table' ? b.rows.map(function (r) { return r.join(' | '); }).join('\n') : b.texte;
+    }).join('\n');
+  }
+
+  // ---------- 4) Mise en page du PDF (marche pour toutes les langues) ----------
   var L = 1190, H = 1684, MARGE = 100, TAILLE = 32, INTERLIGNE = 50;
   var CJK = '\\u3040-\\u30ff\\u3400-\\u9fff';
   var RE_MOTS = new RegExp('[' + CJK + ']|[^\\s' + CJK + ']+', 'g');
   var RE_CJK = new RegExp('^[' + CJK + ']$');
+  var RE_RTL = /[\u0590-\u08FF]/;
 
   function decouper(ctx, texte, largeurMax) {
     var mots = texte.match(RE_MOTS) || [];
@@ -74,7 +184,6 @@
       if (ctx.measureText(test).width <= largeurMax) { ligne = test; return; }
       if (ligne) lignes.push(ligne);
       ligne = '';
-      // mot trop long : on le coupe lettre par lettre
       if (ctx.measureText(mot).width > largeurMax) {
         for (var i = 0; i < mot.length; i++) {
           var t = ligne + mot[i];
@@ -91,6 +200,7 @@
 
   function creerPDF(cours) {
     var pages = [], canvas, ctx, y;
+    var blocs = cours.blocs || [{ t: 'texte', texte: cours.texte }];
 
     function appliquer(rtl) {
       ctx.font = TAILLE + 'px sans-serif';
@@ -108,12 +218,59 @@
       y = MARGE;
     }
 
+    function dessinerTableau(rows) {
+      var nb = 0;
+      rows.forEach(function (r) { nb = Math.max(nb, r.length); });
+      if (!nb) return;
+      var lw = Math.floor((L - 2 * MARGE) / nb), pad = 12, lh = 36, taille = 26;
+      function mesurer(row, entete) {
+        ctx.font = (entete ? 'bold ' : '') + taille + 'px sans-serif';
+        ctx.direction = 'ltr';
+        var cols = [], max = 1;
+        for (var c = 0; c < nb; c++) {
+          var l = decouper(ctx, String(row[c] || '').replace(/\s*\n\s*/g, ' '), lw - 2 * pad);
+          if (!l.length) l = [''];
+          cols.push(l);
+          max = Math.max(max, l.length);
+        }
+        return { cols: cols, h: max * lh + 2 * pad };
+      }
+      function dessiner(m, entete) {
+        for (var c = 0; c < nb; c++) {
+          var x = MARGE + c * lw;
+          ctx.fillStyle = entete ? '#e8eafd' : '#ffffff';
+          ctx.fillRect(x, y, lw, m.h);
+          ctx.strokeStyle = '#b8bde0'; ctx.lineWidth = 2;
+          ctx.strokeRect(x, y, lw, m.h);
+          var rtl = RE_RTL.test(m.cols[c].join(''));
+          ctx.fillStyle = '#1a1a2e';
+          ctx.font = (entete ? 'bold ' : '') + taille + 'px sans-serif';
+          ctx.direction = rtl ? 'rtl' : 'ltr';
+          ctx.textAlign = rtl ? 'right' : 'left';
+          var tx = rtl ? x + lw - pad : x + pad;
+          m.cols[c].forEach(function (l, i) { ctx.fillText(l, tx, y + pad + lh * (i + 1) - 8); });
+        }
+        y += m.h;
+      }
+      rows.forEach(function (row, idx) {
+        var entete = idx === 0;
+        var m = mesurer(row, entete);
+        if (y + m.h > H - MARGE - 40) {
+          nouvellePage();
+          if (!entete) { var mh = mesurer(rows[0], true); dessiner(mh, true); }
+          m = mesurer(row, entete);
+        }
+        dessiner(m, entete);
+      });
+      y += 36;
+    }
+
     nouvellePage();
     ctx.direction = 'ltr'; ctx.textAlign = 'left';
     ctx.fillStyle = '#3b4bd6'; ctx.font = 'bold 44px sans-serif';
     ctx.fillText('Cerveau Malin', MARGE, y + 20);
     y += 80;
-    var rtlTitre = /[\u0590-\u08FF]/.test(cours.titre);
+    var rtlTitre = RE_RTL.test(cours.titre);
     ctx.font = 'bold 38px sans-serif'; ctx.fillStyle = '#111111';
     ctx.direction = rtlTitre ? 'rtl' : 'ltr';
     ctx.textAlign = rtlTitre ? 'right' : 'left';
@@ -129,18 +286,21 @@
     ctx.beginPath(); ctx.moveTo(MARGE, y); ctx.lineTo(L - MARGE, y); ctx.stroke();
     y += 60;
 
-    cours.texte.split(/\n+/).forEach(function (para) {
-      para = para.trim();
-      if (!para) return;
-      var rtl = /[\u0590-\u08FF]/.test(para);
-      appliquer(rtl);
-      var x = rtl ? L - MARGE : MARGE;
-      decouper(ctx, para, L - 2 * MARGE).forEach(function (ligne) {
-        if (y > H - MARGE - 40) { nouvellePage(); appliquer(rtl); }
-        ctx.fillText(ligne, x, y);
-        y += INTERLIGNE;
+    blocs.forEach(function (bloc) {
+      if (bloc.t === 'table') { dessinerTableau(bloc.rows); return; }
+      bloc.texte.split(/\n+/).forEach(function (para) {
+        para = para.trim();
+        if (!para) return;
+        var rtl = RE_RTL.test(para);
+        appliquer(rtl);
+        var x = rtl ? L - MARGE : MARGE;
+        decouper(ctx, para, L - 2 * MARGE).forEach(function (ligne) {
+          if (y > H - MARGE - 40) { nouvellePage(); appliquer(rtl); }
+          ctx.fillText(ligne, x, y);
+          y += INTERLIGNE;
+        });
+        y += 18;
       });
-      y += 18;
     });
     pages.push(canvas);
 
@@ -161,7 +321,7 @@
     })).then(assembler);
   }
 
-  // ---------- 3) Bibliothèque personnelle sur le téléphone (marche sans Internet) ----------
+  // ---------- 5) Bibliothèque personnelle sur le téléphone (marche sans Internet) ----------
   var DB = 'cerveau-malin-cours-pdf', MAGASIN = 'cours';
 
   function ouvrirDB() {
@@ -207,7 +367,7 @@
     return 'c' + (h >>> 0).toString(36);
   }
 
-  // ---------- 4) Interface ----------
+  // ---------- 6) Interface ----------
   function el(tag, css, texte) {
     var e = document.createElement(tag);
     if (css) e.style.cssText = css;
@@ -235,10 +395,15 @@
 
   function enregistrerCoursActuel() {
     var log = document.getElementById('log');
-    var texte = log ? log.innerText.trim() : '';
+    if (!log) return;
+    convertirTableaux();
+    var blocs = [];
+    extraire(log, blocs);
+    var texte = texteDesBlocs(blocs).trim();
     if (texte.length < 60) return;
-    var titre = (texte.split(/\n+/)[0] || '').trim().slice(0, 70) || 'Cours';
-    enregistrer({ cle: hash(texte.slice(0, 120)), titre: titre, texte: texte, date: Date.now() })
+    var premier = blocs.filter(function (b) { return b.t === 'texte'; })[0];
+    var titre = ((premier ? premier.texte : texte).split(/\n+/)[0] || '').trim().slice(0, 70) || 'Cours';
+    enregistrer({ cle: hash(texte.slice(0, 120)), titre: titre, texte: texte, blocs: blocs, date: Date.now() })
       .then(function () { message('✅ Cours enregistré dans « Mes cours en PDF »'); })
       .catch(function () { message('Impossible d\u2019enregistrer le cours'); });
   }
@@ -293,7 +458,6 @@
     afficher();
   }
 
-  // Bouton « Mes cours en PDF » dans l'onglet Plus, sous « Inviter un ami »
   function insererBoutonMenu() {
     if (document.getElementById('cm-btn-pdf')) return;
     var boutons = document.querySelectorAll('button, a');
@@ -311,13 +475,12 @@
     ref.parentNode.insertBefore(b, ref.nextSibling);
   }
 
-  // Bouton « Enregistrer ce cours en PDF » sous la conversation
   function majBoutonEnregistrer() {
     var log = document.getElementById('log');
     if (!log || !log.parentNode) return;
     var b = document.getElementById('cm-btn-save');
     if (!b) {
-      b = el('button', 'display:none;width:100%;box-sizing:border-box;margin:12px 0;padding:14px;border:2px solid #3b4bd6;background:#fff;color:#3b4bd6;font:700 16px sans-serif;border-radius:18px');
+      b = el('button', 'display:none;width:100%;box-sizing:border-box;margin:12px 0;padding:14px;border:2px solid #6f7bff;background:transparent;color:#6f7bff;font:700 16px sans-serif;border-radius:18px');
       b.id = 'cm-btn-save';
       b.type = 'button';
       b.textContent = '📄 Enregistrer ce cours en PDF';
@@ -328,13 +491,18 @@
     b.style.display = visible ? 'block' : 'none';
   }
 
-  function demarrer() {
+  function miseAJour() {
+    try { convertirTableaux(); } catch (e) {}
     insererBoutonMenu();
     majBoutonEnregistrer();
+  }
+
+  function demarrer() {
+    miseAJour();
     var t = null;
     new MutationObserver(function () {
-      clearTimeout(t);
-      t = setTimeout(function () { insererBoutonMenu(); majBoutonEnregistrer(); }, 400);
+      if (t) return;
+      t = setTimeout(function () { t = null; miseAJour(); }, 400);
     }).observe(document.body, { childList: true, subtree: true, characterData: true });
     setInterval(majBoutonEnregistrer, 1500);
   }
