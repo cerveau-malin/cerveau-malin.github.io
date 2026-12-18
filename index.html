@@ -943,5 +943,10 @@ if("serviceWorker" in navigator&&location.protocol.startsWith("http"))addEventLi
   setTimeout(function () { a.remove(); }, 8000);
 })();
 </script> 
+<script>
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('/sw.js');
+}
+</script>    
 </body>
 </html>
