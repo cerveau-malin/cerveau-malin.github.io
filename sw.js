@@ -1,89 +1,39 @@
-// sw.js — à placer à la RACINE du site (à côté de index.html)
-const VERSION = 'cm-v1';
-const SHELL = `shell-${VERSION}`;   // pages et fichiers de base
-const LESSONS = `lessons-${VERSION}`; // leçons déjà consultées
+var CACHE = 'cerveau-malin-v1';
+var FICHIERS = ['/', '/index.html'];
 
-// Adapte cette liste aux vrais fichiers de ton site
-const SHELL_FILES = [
-  '/',
-  '/index.html',
-  '/offline.html',
-  '/offline-features.js',
-  '/manifest.webmanifest',
-  '/a-propos.html',
-  '/contact.html',
-  '/confidentialite.html',
-  '/telecharger.html',
-  '/icon-192.png',
-  '/icon-512.png'
-];
-
-self.addEventListener('install', (e) => {
-  // Chaque fichier est ajouté séparément : un fichier manquant ne bloque pas le reste
+self.addEventListener('install', function (e) {
   e.waitUntil(
-    caches.open(SHELL).then((c) =>
-      Promise.all(SHELL_FILES.map((f) => c.add(f).catch(() => {})))
-    )
+    caches.open(CACHE).then(function (c) { return c.addAll(FICHIERS); })
   );
   self.skipWaiting();
 });
 
-self.addEventListener('activate', (e) => {
+self.addEventListener('activate', function (e) {
   e.waitUntil(
-    caches.keys().then((keys) =>
-      Promise.all(
-        keys
-          .filter((k) => ![SHELL, LESSONS].includes(k))
-          .map((k) => caches.delete(k))
-      )
-    )
+    caches.keys().then(function (noms) {
+      return Promise.all(
+        noms.filter(function (n) { return n !== CACHE; })
+            .map(function (n) { return caches.delete(n); })
+      );
+    })
   );
   self.clients.claim();
 });
 
-self.addEventListener('fetch', (e) => {
-  const req = e.request;
-  if (req.method !== 'GET') return;
-  const url = new URL(req.url);
-
-  // Ne jamais mettre en cache les appels à l'IA / Supabase
+self.addEventListener('fetch', function (e) {
+  if (e.request.method !== 'GET') return;
+  var url = new URL(e.request.url);
+  // Les appels à l'IA et à Supabase passent toujours par Internet
   if (url.origin !== location.origin) return;
-
-  // Pages : réseau d'abord, sinon cache, sinon écran hors connexion
-  if (req.mode === 'navigate') {
-    e.respondWith(
-      fetch(req)
-        .then((res) => {
-          const copy = res.clone();
-          caches.open(LESSONS).then((c) => c.put(req, copy));
-          return res;
-        })
-        .catch(async () =>
-          (await caches.match(req)) || (await caches.match('/offline.html'))
-        )
-    );
-    return;
-  }
-
-  // Autres fichiers (css, js, images, audio) : cache d'abord
   e.respondWith(
-    caches.match(req).then(
-      (hit) =>
-        hit ||
-        fetch(req).then((res) => {
-          const copy = res.clone();
-          caches.open(LESSONS).then((c) => c.put(req, copy));
-          return res;
-        })
-    )
+    fetch(e.request).then(function (rep) {
+      var copie = rep.clone();
+      caches.open(CACHE).then(function (c) { c.put(e.request, copie); });
+      return rep;
+    }).catch(function () {
+      return caches.match(e.request).then(function (r) {
+        return r || caches.match('/index.html');
+      });
+    })
   );
-});
-
-// Téléchargement explicite d'un cours : le site envoie la liste des fichiers
-self.addEventListener('message', (e) => {
-  if (e.data && e.data.type === 'DOWNLOAD_COURSE') {
-    e.waitUntil(
-      caches.open(LESSONS).then((c) => c.addAll(e.data.urls))
-    );
-  }
 });
