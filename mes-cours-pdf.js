@@ -69,7 +69,7 @@
   }
 
   if (typeof window !== 'undefined') {
-    window.CMPdf = { assembler: assembler, cellules: cellules, estLigneTab: estLigneTab, estSeparateur: estSeparateur, blocsEnTableaux: blocsEnTableaux, choisirTitre: choisirTitre };
+    window.CMPdf = { assembler: assembler, cellules: cellules, estLigneTab: estLigneTab, estSeparateur: estSeparateur, blocsEnTableaux: blocsEnTableaux, choisirTitre: choisirTitre, preparerSvg: preparerSvg };
   }
   if (typeof document === 'undefined') return;
 
@@ -133,6 +133,73 @@
     });
   }
 
+  // ---------- 2b) Schémas : le code SVG écrit par l'IA devient un vrai dessin ----------
+  function preparerSvg(code) {
+    // réparations courantes : « & » mal écrit, espaces insécables, parties inutiles ou dangereuses
+    code = code.replace(/&nbsp;/g, '&#160;').replace(/&(?!#?[a-zA-Z0-9]+;)/g, '&amp;')
+      .replace(/<script[\s\S]*?<\/script>/gi, '').replace(/<foreignObject[\s\S]*?<\/foreignObject>/gi, '');
+    var finBalise = code.indexOf('>') + 1;
+    if (!/xmlns\s*=/.test(code.slice(0, finBalise))) code = code.replace('<svg', '<svg xmlns="http://www.w3.org/2000/svg"');
+    finBalise = code.indexOf('>') + 1;
+    if (!/viewBox/i.test(code.slice(0, finBalise))) code = code.replace('<svg', '<svg viewBox="0 0 800 600"');
+    return code;
+  }
+  function urlSvg(code) {
+    // une image « data: » ne peut exécuter aucun script : le schéma est donc sans danger
+    return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(preparerSvg(code));
+  }
+  function convertirUnSchema(P) {
+    var enf = [].slice.call(P.children);
+    var i = -1;
+    for (var a = 0; a < enf.length; a++) {
+      if (!enf[a].querySelector(SEL_BLOC) && enf[a].tagName !== 'IMG' && enf[a].textContent.indexOf('<svg') !== -1) { i = a; break; }
+    }
+    if (i < 0) return false;
+    var texte = '', j = i, fini = false;
+    for (; j < enf.length && j < i + 300; j++) {
+      texte += (j > i ? '\n' : '') + enf[j].textContent;
+      if (texte.indexOf('</svg>') !== -1) { fini = true; break; }
+    }
+    if (!fini) return false;
+    var debut = texte.indexOf('<svg'), fin = texte.lastIndexOf('</svg>') + 6;
+    var code = texte.slice(debut, fin);
+    if (code.length > 200000) return false;
+    var avant = texte.slice(0, debut).replace(/`{3}\w*/g, '').trim();
+    var apres = texte.slice(fin).replace(/`{3}\w*/g, '').trim();
+
+    var bloc = document.createElement('div');
+    bloc.className = 'cm-schema-bloc';
+    bloc.setAttribute('data-svg', code);
+    bloc.style.cssText = 'margin:12px 0';
+    var img = document.createElement('img');
+    img.alt = 'Schéma';
+    img.src = urlSvg(code);
+    img.style.cssText = 'display:block;width:100%;height:auto;background:#fff;border-radius:14px;border:1px solid rgba(140,150,200,.45)';
+    bloc.appendChild(img);
+
+    var premier = enf[i];
+    if (avant) { var pa = document.createElement('p'); pa.textContent = avant; P.insertBefore(pa, premier); }
+    P.insertBefore(bloc, premier);
+    if (apres) { var pb = document.createElement('p'); pb.textContent = apres; P.insertBefore(pb, premier); }
+    // on retire les lignes du code et les marques ``` laissées autour
+    if (i > 0 && /^`{3}\w*$/.test(enf[i - 1].textContent.trim())) P.removeChild(enf[i - 1]);
+    for (var k = i; k <= j; k++) P.removeChild(enf[k]);
+    if (j + 1 < enf.length && /^`{3}\w*$/.test(enf[j + 1].textContent.trim())) P.removeChild(enf[j + 1]);
+    return true;
+  }
+  function convertirSchemas() {
+    var log = document.getElementById('log');
+    if (!log) return;
+    var t = log.textContent;
+    if (t.indexOf('<svg') === -1 || t.indexOf('</svg>') === -1) return;
+    var parents = [log].concat([].slice.call(log.querySelectorAll('*')));
+    parents.forEach(function (P) {
+      if (!log.contains(P) || (P.closest && P.closest('.cm-schema-bloc, .cm-tableau-bloc'))) return;
+      var garde = 0;
+      while (garde++ < 10 && convertirUnSchema(P)) { /* un schéma après l'autre */ }
+    });
+  }
+
   // ---------- 3) Lecture du cours affiché (texte + tableaux) ----------
   function extraire(noeud, sortie) {
     if (noeud.nodeType === 3) {
@@ -142,6 +209,11 @@
     }
     if (noeud.nodeType !== 1) return;
     if (/^(SCRIPT|STYLE|BUTTON)$/.test(noeud.tagName)) return;
+    if (noeud.classList && noeud.classList.contains('cm-schema-bloc')) {
+      var code = noeud.getAttribute('data-svg');
+      if (code) sortie.push({ t: 'schema', svg: code });
+      return;
+    }
     if (noeud.classList && noeud.classList.contains('cm-tableau-bloc')) {
       var rows = [].slice.call(noeud.querySelectorAll('tr')).map(function (tr) {
         return [].slice.call(tr.children).map(function (td) { return td.innerText.trim(); });
@@ -159,6 +231,7 @@
   }
   function texteDesBlocs(blocs) {
     return blocs.map(function (b) {
+      if (b.t === 'schema') return '[schéma]';
       return b.t === 'table' ? b.rows.map(function (r) { return r.join(' | '); }).join('\n') : b.texte;
     }).join('\n');
   }
@@ -180,7 +253,7 @@
       tampon = [];
     }
     blocs.forEach(function (b) {
-      if (b.t === 'table') { vider(); sortie.push(b); return; }
+      if (b.t !== 'texte') { vider(); sortie.push(b); return; }
       b.texte.split(/\n+/).forEach(function (l) {
         l = l.trim();
         if (!l) return;
@@ -238,9 +311,22 @@
     return lignes;
   }
 
+  function chargerSchema(bloc) {
+    return new Promise(function (res) {
+      var im = new Image();
+      im.onload = function () { bloc.img = im; res(); };
+      im.onerror = function () { res(); };
+      im.src = urlSvg(bloc.svg);
+    });
+  }
   function creerPDF(cours) {
-    var pages = [], canvas, ctx, y;
     var blocs = blocsEnTableaux(cours.blocs || [{ t: 'texte', texte: cours.texte }]);
+    return Promise.all(blocs.filter(function (b) { return b.t === 'schema'; }).map(chargerSchema))
+      .then(function () { return dessinerPDF(cours, blocs); });
+  }
+
+  function dessinerPDF(cours, blocs) {
+    var pages = [], canvas, ctx, y;
 
     function appliquer(rtl) {
       ctx.font = TAILLE + 'px sans-serif';
@@ -256,6 +342,23 @@
       ctx.fillStyle = '#ffffff';
       ctx.fillRect(0, 0, L, H);
       y = MARGE;
+    }
+
+    function dessinerSchema(bloc) {
+      if (!bloc.img) return;
+      var m = /viewBox\s*=\s*["']\s*[-\d.]+[\s,]+[-\d.]+[\s,]+([\d.]+)[\s,]+([\d.]+)/.exec(preparerSvg(bloc.svg));
+      var ratio = m ? parseFloat(m[1]) / parseFloat(m[2]) : 4 / 3;
+      if (!isFinite(ratio) || ratio <= 0) ratio = 4 / 3;
+      var w = L - 2 * MARGE, h = w / ratio, hmax = H - 2 * MARGE - 80;
+      if (h > hmax) { h = hmax; w = h * ratio; }
+      if (y + h > H - MARGE - 40) nouvellePage();
+      var x = MARGE + ((L - 2 * MARGE) - w) / 2;
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(x, y, w, h);
+      ctx.drawImage(bloc.img, x, y, w, h);
+      ctx.strokeStyle = '#d9dcf5'; ctx.lineWidth = 2;
+      ctx.strokeRect(x, y, w, h);
+      y += h + 36;
     }
 
     function dessinerTableau(rows) {
@@ -328,6 +431,7 @@
 
     blocs.forEach(function (bloc) {
       if (bloc.t === 'table') { dessinerTableau(bloc.rows); return; }
+      if (bloc.t === 'schema') { dessinerSchema(bloc); return; }
       bloc.texte.split(/\n+/).forEach(function (para) {
         para = para.trim();
         if (!para) return;
@@ -436,14 +540,16 @@
   function enregistrerCoursActuel() {
     var log = document.getElementById('log');
     if (!log) return;
-    convertirTableaux();
+    try { convertirTableaux(); convertirSchemas(); } catch (e) {}
     var blocs = [];
     extraire(log, blocs);
     var texte = texteDesBlocs(blocs).trim();
     if (texte.length < 60) return;
     var titre = choisirTitre(blocs);
     var nbTab = blocsEnTableaux(blocs).filter(function (b) { return b.t === 'table'; }).length;
-    var info = nbTab ? ' · ' + nbTab + (nbTab > 1 ? ' tableaux' : ' tableau') : '';
+    var nbSch = blocs.filter(function (b) { return b.t === 'schema'; }).length;
+    var info = (nbTab ? ' · ' + nbTab + (nbTab > 1 ? ' tableaux' : ' tableau') : '') +
+      (nbSch ? ' · ' + nbSch + (nbSch > 1 ? ' schémas' : ' schéma') : '');
     enregistrer({ cle: hash(texte.slice(0, 120)), titre: titre, texte: texte, blocs: blocs, date: Date.now() })
       .then(function () { message('✅ Cours enregistré' + info); })
       .catch(function () { message('Impossible d\u2019enregistrer le cours'); });
@@ -534,6 +640,7 @@
 
   function miseAJour() {
     try { convertirTableaux(); } catch (e) {}
+    try { convertirSchemas(); } catch (e) {}
     insererBoutonMenu();
     majBoutonEnregistrer();
   }
