@@ -638,14 +638,120 @@
     b.style.display = visible ? 'block' : 'none';
   }
 
+  // ---------- 7) Rappels : bouton « Activer les rappels » (notifications OneSignal) ----------
+  var os = null; // objet OneSignal, quand il est prêt
+  var dansWebView = /; wv\)/.test(navigator.userAgent);
+
+  function rappelsPossibles() {
+    return !dansWebView && 'Notification' in window && 'serviceWorker' in navigator;
+  }
+  function etatRappels() {
+    if (!rappelsPossibles()) return 'indisponible';
+    if (Notification.permission === 'denied') return 'bloque';
+    if (Notification.permission === 'granted') {
+      try { if (os && os.User.PushSubscription.optedIn === false) return 'inactif'; } catch (e) {}
+      return 'actif';
+    }
+    return 'a_activer';
+  }
+  var LIBELLES = {
+    a_activer: '🔔 Activer les rappels',
+    actif: '✅ Rappels activés',
+    inactif: '🔔 Réactiver les rappels',
+    bloque: '🔕 Rappels bloqués : voir comment',
+    indisponible: '🔔 Rappels : ouvre le site dans Chrome'
+  };
+  function infoRappels(texte) {
+    var ancien = document.getElementById('cm-rappels-info');
+    if (ancien) ancien.remove();
+    var fond = el('div', 'position:fixed;inset:0;z-index:10002;background:rgba(10,12,30,.7);display:flex;align-items:center;justify-content:center;padding:20px');
+    fond.id = 'cm-rappels-info';
+    var carte = el('div', 'background:#fff;color:#1a1a2e;border-radius:20px;padding:20px;max-width:420px;width:100%;font:16px/1.5 sans-serif');
+    carte.appendChild(el('div', 'font:800 19px sans-serif;margin-bottom:8px', '🔔 Rappels'));
+    carte.appendChild(el('div', '', texte));
+    var ok = el('button', 'margin-top:16px;width:100%;border:0;background:#3b4bd6;color:#fff;font:700 16px sans-serif;border-radius:14px;padding:12px', 'OK');
+    ok.onclick = function () { fond.remove(); };
+    carte.appendChild(ok);
+    fond.appendChild(carte);
+    document.body.appendChild(fond);
+  }
+  function cliquerRappels(ev) {
+    if (ev && ev.preventDefault) ev.preventDefault();
+    var e = etatRappels();
+    if (e === 'indisponible') {
+      return infoRappels('Les rappels marchent dans Chrome sur Android : ouvre cerveau-malin.github.io dans Chrome, puis appuie sur « Activer les rappels ». Sur iPhone, ajoute d\u2019abord le site à l\u2019écran d\u2019accueil.');
+    }
+    if (e === 'bloque') {
+      return infoRappels('Les notifications sont bloquées pour ce site. Touche l\u2019icône à gauche de l\u2019adresse (ou les 3 points, puis « Infos du site »), puis Autorisations > Notifications > Autoriser. Reviens ensuite ici.');
+    }
+    if (e === 'actif') return message('✅ Tes rappels sont déjà activés');
+    if (!os) return message('Patiente quelques secondes, puis réessaie…');
+    var action;
+    try {
+      action = e === 'inactif' ? os.User.PushSubscription.optIn() : os.Notifications.requestPermission();
+    } catch (err) { return message('Impossible d\u2019activer les rappels'); }
+    Promise.resolve(action).then(function () {
+      setTimeout(function () {
+        majBoutonRappels();
+        if (etatRappels() === 'actif') message('✅ Rappels activés');
+      }, 1200);
+    }).catch(function () { message('Impossible d\u2019activer les rappels'); });
+  }
+  function majBoutonRappels() {
+    var ref = document.getElementById('cm-btn-pdf');
+    if (!ref || !ref.parentNode) return;
+    var b = document.getElementById('cm-btn-rappels');
+    if (!b) {
+      b = document.createElement(ref.tagName);
+      b.id = 'cm-btn-rappels';
+      b.className = ref.className;
+      b.style.cssText = ref.style.cssText;
+      if (b.tagName === 'BUTTON') b.type = 'button';
+      b.onclick = cliquerRappels;
+      ref.parentNode.insertBefore(b, ref.nextSibling);
+    }
+    var texte = LIBELLES[etatRappels()];
+    if (b.textContent !== texte) b.textContent = texte;
+  }
+  // Petite invitation, une fois tous les 3 jours au plus
+  function proposerRappels() {
+    if (etatRappels() !== 'a_activer' || document.getElementById('cm-rappels-banniere')) return;
+    try {
+      var vu = +localStorage.getItem('cm_rappels_vu') || 0;
+      if (Date.now() - vu < 3 * 86400000) return;
+      localStorage.setItem('cm_rappels_vu', String(Date.now()));
+    } catch (e) {}
+    var b = el('div', 'position:fixed;left:12px;right:12px;top:calc(12px + env(safe-area-inset-top,0px));z-index:9990;background:#1a1a2e;color:#fff;border-radius:18px;padding:14px 16px;font:15px/1.4 sans-serif;box-shadow:0 8px 24px rgba(0,0,0,.35)');
+    b.id = 'cm-rappels-banniere';
+    b.appendChild(el('div', 'font-weight:700;margin-bottom:4px', '🔔 Rappels d\u2019étude'));
+    b.appendChild(el('div', 'opacity:.9;margin-bottom:10px', 'Reçois un petit rappel pour réviser, chaque jour.'));
+    var rangee = el('div', 'display:flex;gap:10px');
+    var oui = el('button', 'flex:1;border:0;background:#6f7bff;color:#fff;font:700 15px sans-serif;border-radius:12px;padding:10px', 'Activer');
+    var non = el('button', 'border:1px solid #4a5090;background:transparent;color:#fff;font:600 15px sans-serif;border-radius:12px;padding:10px 14px', 'Plus tard');
+    oui.onclick = function () { b.remove(); cliquerRappels(); };
+    non.onclick = function () { b.remove(); };
+    rangee.appendChild(oui);
+    rangee.appendChild(non);
+    b.appendChild(rangee);
+    document.body.appendChild(b);
+  }
+
   function miseAJour() {
     try { convertirTableaux(); } catch (e) {}
     try { convertirSchemas(); } catch (e) {}
     insererBoutonMenu();
+    majBoutonRappels();
     majBoutonEnregistrer();
   }
 
   function demarrer() {
+    window.OneSignalDeferred = window.OneSignalDeferred || [];
+    window.OneSignalDeferred.push(function (OneSignal) {
+      os = OneSignal;
+      try { OneSignal.User.PushSubscription.addEventListener('change', majBoutonRappels); } catch (e) {}
+      majBoutonRappels();
+    });
+    setTimeout(proposerRappels, 15000);
     miseAJour();
     var t = null;
     new MutationObserver(function () {
