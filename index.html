@@ -106,7 +106,9 @@ button{font:inherit;color:inherit;cursor:pointer}
   window.OneSignalDeferred = window.OneSignalDeferred || [];
   OneSignalDeferred.push(async function(OneSignal) {
     await OneSignal.init({
-      appId: "e4922ae0-ebdb-40a5-9912-50106e986000",
+           appId: "e4922ae0-ebdb-40a5-9912-50106e98b000",
+      serviceWorkerPath: "push/onesignal/OneSignalSDKWorker.js",
+      serviceWorkerParam: { scope: "/push/onesignal/" },
     });
   });
 </script>
