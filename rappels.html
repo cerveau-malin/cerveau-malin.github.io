@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Rappels – Cerveau Malin</title>
+<style>
+  body{font-family:system-ui,sans-serif;background:#f6f7fc;color:#1a1a2e;margin:0;padding:20px;line-height:1.5}
+  h1{font-size:24px;margin:0 0 8px}
+  p{margin:8px 0}
+  button{width:100%;padding:16px;border:0;border-radius:16px;background:#3b4bd6;color:#fff;font:700 18px system-ui,sans-serif;margin:16px 0}
+  pre{background:#fff;border:1px solid #d9dcf5;border-radius:14px;padding:14px;white-space:pre-wrap;word-break:break-word;font-size:14px}
+  a{color:#3b4bd6}
+</style>
+<script src="https://cdn.onesignal.com/sdks/web/v16/OneSignalSDK.page.js" defer></script>
+</head>
+<body>
+<h1>🔔 Rappels Cerveau Malin</h1>
+<p>Reçois des rappels pour étudier chaque jour. Appuie sur le bouton, puis sur « Autoriser ».</p>
+<button id="go" type="button">Activer les rappels</button>
+<p><b>État :</b></p>
+<pre id="etat">Chargement…</pre>
+<p><a href="/">← Retour à Cerveau Malin</a></p>
+
+<script>
+(function () {
+  var zone = document.getElementById('etat');
+  zone.textContent = '';
+  function log(t) { zone.textContent += t + '\n'; }
+
+  window.addEventListener('error', function (e) { log('❌ Erreur : ' + e.message); });
+  window.addEventListener('unhandledrejection', function (e) {
+    log('❌ Erreur : ' + ((e.reason && e.reason.message) || e.reason));
+  });
+
+  log('Notifications possibles : ' + ('Notification' in window ? 'oui' : 'NON'));
+  log('Service workers possibles : ' + ('serviceWorker' in navigator ? 'oui' : 'NON'));
+  log('Autorisation actuelle : ' + ('Notification' in window ? Notification.permission : '?'));
+
+  var charge = false;
+  setTimeout(function () {
+    if (!charge) log('❌ Le script OneSignal ne s\u2019est pas chargé (connexion ou blocage ?).');
+  }, 8000);
+
+  window.OneSignalDeferred = window.OneSignalDeferred || [];
+  OneSignalDeferred.push(async function (OneSignal) {
+    charge = true;
+    log('✅ Script OneSignal chargé');
+    try {
+      await OneSignal.init({
+        appId: "e4922ae0-ebdb-40a5-9912-50106e98b000",
+        serviceWorkerPath: "push/onesignal/OneSignalSDKWorker.js",
+        serviceWorkerParam: { scope: "/push/onesignal/" }
+      });
+      log('✅ Initialisation réussie');
+    } catch (e) {
+      log('❌ Initialisation : ' + (e && e.message ? e.message : e));
+      return;
+    }
+
+    async function etat() {
+      log('— État mis à jour —');
+      log('Autorisation du navigateur : ' + Notification.permission);
+      try {
+        var sub = OneSignal.User.PushSubscription;
+        log('Abonnement : ' + (sub.id ? 'OUI (identifiant reçu)' : 'pas encore') + ' | actif : ' + sub.optedIn);
+      } catch (e) { log('Abonnement : lecture impossible'); }
+      try {
+        var regs = await navigator.serviceWorker.getRegistrations();
+        log('Service workers : ' + (regs.map(function (r) { return r.scope; }).join(' , ') || 'aucun'));
+      } catch (e) {}
+      if (Notification.permission === 'denied') {
+        log('⚠️ Les notifications sont BLOQUÉES pour ce site. Touche l\u2019icône à gauche de l\u2019adresse, puis Autorisations > Notifications > Autoriser.');
+      }
+    }
+    await etat();
+
+    document.getElementById('go').addEventListener('click', async function () {
+      try {
+        await OneSignal.Notifications.requestPermission();
+      } catch (e) { log('❌ ' + (e && e.message ? e.message : e)); }
+      setTimeout(etat, 2000);
+    });
+  });
+})();
+</script>
+</body>
+</html>
