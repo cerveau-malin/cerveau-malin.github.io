@@ -59,27 +59,32 @@
     }
 
     async function etat() {
-      log('— État mis à jour —');
+      log('— État —');
       log('Autorisation du navigateur : ' + Notification.permission);
       try {
         var sub = OneSignal.User.PushSubscription;
-        log('Abonnement : ' + (sub.id ? 'OUI (identifiant reçu)' : 'pas encore') + ' | actif : ' + sub.optedIn);
+        log('Identifiant abonnement : ' + (sub.id || 'AUCUN'));
+        log('Jeton de notification : ' + (sub.token ? 'PRÉSENT' : 'ABSENT'));
+        log('Abonnement actif : ' + sub.optedIn);
       } catch (e) { log('Abonnement : lecture impossible'); }
+      try { log('Identifiant utilisateur : ' + (OneSignal.User.onesignalId || 'AUCUN')); } catch (e) {}
       try {
         var regs = await navigator.serviceWorker.getRegistrations();
-        log('Service workers : ' + (regs.map(function (r) { return r.scope; }).join(' , ') || 'aucun'));
+        var scopes = regs.map(function (r) { return r.scope.replace(location.origin, ''); });
+        log('Service workers : ' + (scopes.join('  |  ') || 'aucun'));
+        log('Worker OneSignal (/push/onesignal/) : ' + (scopes.indexOf('/push/onesignal/') >= 0 ? 'OUI' : 'NON'));
       } catch (e) {}
       if (Notification.permission === 'denied') {
         log('⚠️ Les notifications sont BLOQUÉES pour ce site. Touche l\u2019icône à gauche de l\u2019adresse, puis Autorisations > Notifications > Autoriser.');
       }
     }
-    await etat();
+    setTimeout(etat, 4000); // on laisse le temps au worker de s'installer
 
     document.getElementById('go').addEventListener('click', async function () {
       try {
         await OneSignal.Notifications.requestPermission();
       } catch (e) { log('❌ ' + (e && e.message ? e.message : e)); }
-      setTimeout(etat, 2000);
+      setTimeout(etat, 3500);
     });
   });
 })();
