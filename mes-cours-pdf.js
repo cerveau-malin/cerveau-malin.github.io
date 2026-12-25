@@ -697,21 +697,10 @@
       }, 1200);
     }).catch(function () { message('Impossible d\u2019activer les rappels'); });
   }
+  // Le bouton « Rappels » n'est plus affiché dans l'onglet Plus (on retire un éventuel ancien bouton)
   function majBoutonRappels() {
-    var ref = document.getElementById('cm-btn-pdf');
-    if (!ref || !ref.parentNode) return;
-    var b = document.getElementById('cm-btn-rappels');
-    if (!b) {
-      b = document.createElement(ref.tagName);
-      b.id = 'cm-btn-rappels';
-      b.className = ref.className;
-      b.style.cssText = ref.style.cssText;
-      if (b.tagName === 'BUTTON') b.type = 'button';
-      b.onclick = cliquerRappels;
-      ref.parentNode.insertBefore(b, ref.nextSibling);
-    }
-    var texte = LIBELLES[etatRappels()];
-    if (b.textContent !== texte) b.textContent = texte;
+    var ancien = document.getElementById('cm-btn-rappels');
+    if (ancien) ancien.remove();
   }
   // Petite invitation, une fois tous les 3 jours au plus
   function proposerRappels() {
